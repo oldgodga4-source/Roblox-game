@@ -1,0 +1,771 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4"><Item class="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder"><Properties><string name="Name">Config</string></Properties><Item class="ModuleScript"><Properties><string name="Name">FuelConfig</string></Properties>--!strict
+-- ReplicatedStorage/Config/FuelConfig
+return {
+ Gasoline95={DisplayName="Gasoline 95",WholesalePrice=1.40,DefaultSellPrice=2.10,TankCapacity=1200,FillRatePerSecond=14,DeliveryTime=90,Color=Color3.fromRGB(55,170,255),ModelName="Gasoline95_Pump"},
+ Gasoline98={DisplayName="Gasoline 98",WholesalePrice=1.68,DefaultSellPrice=2.55,TankCapacity=1000,FillRatePerSecond=13,DeliveryTime=105,Color=Color3.fromRGB(255,185,45),ModelName="Gasoline98_Pump"},
+ Diesel={DisplayName="Diesel",WholesalePrice=1.32,DefaultSellPrice=2.05,TankCapacity=1500,FillRatePerSecond=18,DeliveryTime=120,Color=Color3.fromRGB(70,205,115),ModelName="Diesel_Pump"},
+ LPG={DisplayName="LPG",WholesalePrice=1.12,DefaultSellPrice=1.90,TankCapacity=900,FillRatePerSecond=11,DeliveryTime=135,Color=Color3.fromRGB(190,110,255),ModelName="LPG_Pump"},
+}</Item><Item class="ModuleScript"><Properties><string name="Name">PumpConfig</string></Properties>--!strict
+return {
+ Basic={Price=0,Speed=1,Capacity=1,UpgradeCosts={Speed=500,Capacity=750},ModelName="Basic_Pump"},
+ Advanced={Price=1800,Speed=1.5,Capacity=1.5,UpgradeCosts={Speed=1200,Capacity=1600},ModelName="Advanced_Pump"},
+}
+</Item><Item class="ModuleScript"><Properties><string name="Name">CustomerConfig</string></Properties>--!strict
+return {
+ SpawnInterval=13,MaxActiveCars=8,PatienceSeconds=75,QueueSpacing=13,
+ Cars={
+  {Name="Taxi",SpawnWeight=40,FuelPreference={"Gasoline95"},BudgetMin=80,BudgetMax=220,ModelName="Taxi"},
+  {Name="FamilyCar",SpawnWeight=30,FuelPreference={"Gasoline95","Gasoline98"},BudgetMin=100,BudgetMax=280,ModelName="FamilyCar"},
+  {Name="DieselTruck",SpawnWeight=20,FuelPreference={"Diesel"},BudgetMin=180,BudgetMax=420,ModelName="DieselTruck"},
+  {Name="LPGVan",SpawnWeight=10,FuelPreference={"LPG"},BudgetMin=90,BudgetMax=240,ModelName="LPGVan"},
+ },
+}</Item><Item class="ModuleScript"><Properties><string name="Name">EconomyConfig</string></Properties>--!strict
+return {StartingCash=5000,StartingReputation=50,StartingDay=1,StartingStationName="MY GAS STATION",AutosaveSeconds=60,InactivityReleaseSeconds=2592000,PlotLeaseSeconds=180,DayLengthSeconds=900,DailyBaseExpenses=75,ReputationPerServed=0.15,ReputationPerLost=0.6}</Item><Item class="ModuleScript"><Properties><string name="Name">PlotConfig</string></Properties>--!strict
+return {PlotCount=8,PlotSize=Vector3.new(120,1,120),PlotSpacing=155,RoadWidth=28,PlotZ=0,FirstPlotX=-542,SpawnOffset=Vector3.new(0,3,35),PumpPositions={Vector3.new(-22,0,-8),Vector3.new(0,0,-8),Vector3.new(22,0,-8),Vector3.new(-22,0,22),Vector3.new(0,0,22),Vector3.new(22,0,22)},MaxPumps=6}</Item><Item class="ModuleScript"><Properties><string name="Name">UpgradeConfig</string></Properties>--!strict
+return {
+ Canopy={Price=2500},Signage={Price=1200},CarWash={Price=6500},ExtraStorage={Price=3000},
+ PumpSpeed={BasePrice=500,Multiplier=1.35,MaxLevel=5},PumpCapacity={BasePrice=750,Multiplier=1.4,MaxLevel=5},
+}</Item><Item class="ModuleScript"><Properties><string name="Name">StaffConfig</string></Properties>--!strict
+return {Cashier={HirePrice=650,DailySalary=45,Description="Improves store sales."},Attendant={HirePrice=1200,DailySalary=90,Description="Serves one customer at a time."},Manager={HirePrice=3000,DailySalary=180,Description="Reduces daily expenses."}}</Item><Item class="ModuleScript"><Properties><string name="Name">ShopConfig</string></Properties>--!strict
+return {InitialStock={Water=12,Chips=8,Soda=10},Items={Water={Buy=1,Price=3},Chips={Buy=2,Price=5},Soda={Buy=2,Price=6}},RestockDeliverySeconds=45}</Item><Item class="ModuleScript"><Properties><string name="Name">DebugConfig</string></Properties>--!strict
+local RunService=game:GetService("RunService")
+return {Enabled=RunService:IsStudio(),Verbose=true,Modules={Fuel=true,Customers=true,Economy=true,Save=true,Plots=true},AllowedUserIds={}}</Item></Item></Item><Item class="ServerScriptService"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder"><Properties><string name="Name">Modules</string></Properties><Item class="ModuleScript"><Properties><string name="Name">Logger</string><ProtectedString name="Source"><![CDATA[--!strict
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local Config=require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("DebugConfig"))
+local Logger={}
+local function write(level:string,moduleName:string,message:string)
+ if not Config.Enabled then return end
+ if Config.Modules[moduleName]==false then return end
+ local stamp=os.date("!%H:%M:%S")
+ local line=string.format("[%s] [%s] [%s] %s",stamp,moduleName,level,message)
+ if level=="WARN" or level=="ERROR" then warn(line) else print(line) end
+end
+function Logger.Info(m:string,s:string) write("INFO",m,s) end
+function Logger.Warn(m:string,s:string) write("WARN",m,s) end
+function Logger.Error(m:string,s:string) write("ERROR",m,s) end
+function Logger.Verbose(m:string,s:string) if Config.Verbose then write("VERBOSE",m,s) end end
+return Logger]]></ProtectedString></Properties></Item></Item><Item class="Script"><Properties><string name="Name">GasStationServer</string><ProtectedString name="Source"><![CDATA[--!strict
+-- ServerScriptService/GasStationServer
+-- Integrated Gas Station Tycoon systems. All money, stock, fuel, ownership and save changes are server-authoritative.
+
+local Players=game:GetService("Players")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local DataStoreService=game:GetService("DataStoreService")
+local TweenService=game:GetService("TweenService")
+local Lighting=game:GetService("Lighting")
+local RunService=game:GetService("RunService")
+local HttpService=game:GetService("HttpService")
+local ServerStorage=game:GetService("ServerStorage")
+
+local Config=ReplicatedStorage:WaitForChild("Config")
+local FuelConfig=require(Config:WaitForChild("FuelConfig"))
+local PumpConfig=require(Config:WaitForChild("PumpConfig"))
+local CustomerConfig=require(Config:WaitForChild("CustomerConfig"))
+local Economy=require(Config:WaitForChild("EconomyConfig"))
+local PlotConfig=require(Config:WaitForChild("PlotConfig"))
+local UpgradeConfig=require(Config:WaitForChild("UpgradeConfig"))
+local StaffConfig=require(Config:WaitForChild("StaffConfig"))
+local ShopConfig=require(Config:WaitForChild("ShopConfig"))
+assert(type(FuelConfig)=="table" and next(FuelConfig)~=nil,"FuelConfig: at least one fuel type is required")
+assert(type(PumpConfig.Basic)=="table","PumpConfig.Basic is required")
+assert(type(CustomerConfig.Cars)=="table" and #CustomerConfig.Cars>0,"CustomerConfig.Cars must contain at least one car")
+assert(type(PlotConfig.PlotCount)=="number" and PlotConfig.PlotCount>=1,"PlotConfig.PlotCount must be >= 1")
+local DebugConfig=require(Config:WaitForChild("DebugConfig"))
+local Logger=require(script.Parent:WaitForChild("Modules"):WaitForChild("Logger"))
+
+local SaveStore=DataStoreService:GetDataStore("GST_PlayerData_v3")
+local ClaimStore=DataStoreService:GetDataStore("GST_PlotClaims_v2")
+local ServerId=game.JobId~="" and game.JobId or HttpService:GenerateGUID(false)
+local SCHEMA=3
+local RETRIES=5
+local rng=Random.new()
+
+local remotes=ReplicatedStorage:FindFirstChild("GasStationRemotes") or Instance.new("Folder")
+remotes.Name="GasStationRemotes"; remotes.Parent=ReplicatedStorage
+local Action=remotes:FindFirstChild("Action") or Instance.new("RemoteEvent")
+Action.Name="Action"; Action.Parent=remotes
+local Notice=remotes:FindFirstChild("Notice") or Instance.new("RemoteEvent")
+Notice.Name="Notice"; Notice.Parent=remotes
+local Snapshot=remotes:FindFirstChild("Snapshot") or Instance.new("RemoteFunction")
+Snapshot.Name="Snapshot"; Snapshot.Parent=remotes
+
+local world=workspace:FindFirstChild("GasStationWorld") or Instance.new("Folder")
+world.Name="GasStationWorld"; world.Parent=workspace
+world:ClearAllChildren()
+local plotsFolder=Instance.new("Folder"); plotsFolder.Name="Plots"; plotsFolder.Parent=world
+local roadsFolder=Instance.new("Folder"); roadsFolder.Name="Roads"; roadsFolder.Parent=world
+local carsFolder=Instance.new("Folder"); carsFolder.Name="CustomerCars"; carsFolder.Parent=world
+local plots={}
+local sessions:{[number]:any}={}
+local activeCars:{[number]:{Model}}={}
+local lastAction:{[number]:number}={}
+local logs={}
+
+local function log(level:string,moduleName:string,message:string)
+ table.insert(logs,1,os.date("%H:%M:%S").." ["..level.."] ["..moduleName.."] "..message)
+ while #logs>30 do table.remove(logs) end
+ if level=="ERROR" then Logger.Error(moduleName,message) elseif level=="WARN" then Logger.Warn(moduleName,message) else Logger.Info(moduleName,message) end
+end
+local function notify(player:Player,message:string,kind:string?) Notice:FireClient(player,message,kind or "INFO") end
+local function retry<T>(label:string,callback:()->T): (boolean,T?)
+ local delayTime=1
+ for attempt=1,RETRIES do
+  local ok,result=pcall(callback)
+  if ok then return true,result end
+  log("WARN","Save",label.." failed attempt "..attempt..": "..tostring(result))
+  if attempt<RETRIES then task.wait(delayTime); delayTime=math.min(delayTime*2,16) end
+ end
+ return false,nil
+end
+local function defaultData()
+ local tanks={}; local prices={}
+ for fuelName,fuel in pairs(FuelConfig) do tanks[fuelName]=fuel.TankCapacity*0.35; prices[fuelName]=fuel.DefaultSellPrice end
+ return {SchemaVersion=SCHEMA,Cash=Economy.StartingCash,Reputation=Economy.StartingReputation,Day=Economy.StartingDay,TimeOfDay=9,StationName=Economy.StartingStationName,PlotId=0,LastSeen=os.time(),Tanks=tanks,Deliveries={},Pumps={},Upgrades={},Staff={},StoreStock=table.clone(ShopConfig.InitialStock),StorePrices={},FuelPrices=prices,Stats={FuelSold=0,Revenue=0,CustomersServed=0,CustomersLost=0},DayStarted=os.time()}
+end
+local function migrate(data:any)
+ if type(data)~="table" then return defaultData() end
+ local d=data
+ local version=tonumber(d.SchemaVersion) or 1
+ if version>SCHEMA then return d end
+ if version<2 then d.Tanks=d.Tanks or {}; d.Deliveries=d.Deliveries or {}; d.SchemaVersion=2 end
+ if version<3 then d.Stats=d.Stats or {FuelSold=0,Revenue=0,CustomersServed=0,CustomersLost=0}; d.StoreStock=d.StoreStock or table.clone(ShopConfig.InitialStock); d.Staff=d.Staff or {}; d.Upgrades=d.Upgrades or {}; d.SchemaVersion=3 end
+ local defaults=defaultData()
+ for k,v in pairs(defaults) do if d[k]==nil then d[k]=v end end
+ for k,v in pairs(defaults.Tanks) do if d.Tanks[k]==nil then d.Tanks[k]=v end end
+ for k,v in pairs(defaults.FuelPrices) do if d.FuelPrices[k]==nil then d.FuelPrices[k]=v end end
+ d.SchemaVersion=SCHEMA
+ return d
+end
+local function completeDeliveries(data:any)
+ local now=os.time(); local keep={}
+ for _,delivery in ipairs(data.Deliveries or {}) do
+  if delivery.FinishAt<=now then
+   local fuel=FuelConfig[delivery.FuelType]
+   if fuel then data.Tanks[delivery.FuelType]=math.min(fuel.TankCapacity,(data.Tanks[delivery.FuelType] or 0)+delivery.Amount) end
+  else table.insert(keep,delivery) end
+ end
+ data.Deliveries=keep
+end
+local function loadData(player:Player)
+ local ok,result=retry("Load "..player.UserId,function() return SaveStore:GetAsync("u_"..player.UserId) end)
+ if not ok then return nil end
+ local data=migrate(result)
+ if (tonumber(data.SchemaVersion) or 0)>SCHEMA then
+  log("ERROR","Save","Save schema is newer than this server build for "..player.Name)
+  return nil
+ end
+ completeDeliveries(data)
+ return data
+end
+local function saveData(player:Player)
+ local session=sessions[player.UserId]
+ if not session or not session.Loaded or session.Saving then return end
+ session.Saving=true
+ session.Data.Cash=session.Cash.Value
+ session.Data.Reputation=session.Reputation.Value
+ session.Data.LastSeen=os.time()
+ session.Data.TimeOfDay=Lighting.ClockTime
+ session.Data.PlotId=session.PlotId
+ for _,pump in ipairs(session.PumpObjects or {}) do pump.Data.FuelLevel=pump.Tank.Value end
+ local snapshot=table.clone(session.Data)
+ local ok=retry("Save "..player.UserId,function()
+  return SaveStore:UpdateAsync("u_"..player.UserId,function(old)
+   local current=migrate(old)
+   -- Preserve newer schema and only replace this player's own record.
+   if (tonumber(current.SchemaVersion) or 0)>SCHEMA then return current end
+   snapshot.SchemaVersion=SCHEMA
+   return snapshot
+  end)
+ end)
+ session.Saving=false
+ if not ok then log("ERROR","Save","Could not save "..player.Name) else log("INFO","Save","Saved "..player.Name) end
+end
+
+local function part(parent:Instance,name:string,size:Vector3,cf:CFrame,color:Color3,material:Enum.Material,anchored:boolean?):Part
+ local p=Instance.new("Part"); p.Name=name; p.Size=size; p.CFrame=cf; p.Color=color; p.Material=material; p.Anchored=anchored~=false; p.TopSurface=Enum.SurfaceType.Smooth; p.BottomSurface=Enum.SurfaceType.Smooth; p.Parent=parent; return p
+end
+local function billboard(adornee:BasePart,text:string,width:number,height:number,color:Color3?)
+ local gui=Instance.new("BillboardGui"); gui.Name="InfoBillboard"; gui.Adornee=adornee; gui.Size=UDim2.fromOffset(width,height); gui.StudsOffset=Vector3.new(0,4,0); gui.AlwaysOnTop=true
+ local label=Instance.new("TextLabel"); label.Name="Text"; label.Size=UDim2.fromScale(1,1); label.BackgroundColor3=Color3.fromRGB(10,18,15); label.BackgroundTransparency=0.08; label.BorderSizePixel=0; label.TextColor3=color or Color3.fromRGB(80,255,135); label.TextStrokeTransparency=0.8; label.Font=Enum.Font.Code; label.TextScaled=true; label.Text=text; label.Parent=gui; gui.Parent=adornee; return gui,label
+end
+local function makePlot(index:number)
+ local x=PlotConfig.FirstPlotX+(index-1)*PlotConfig.PlotSpacing
+ local model=Instance.new("Model"); model.Name="Plot_"..index; model:SetAttribute("PlotId",index); model.Parent=plotsFolder
+ part(model,"Land",PlotConfig.PlotSize,CFrame.new(x,0,PlotConfig.PlotZ),Color3.fromRGB(64,105,66),Enum.Material.Grass)
+ part(model,"Driveway",Vector3.new(30,0.2,55),CFrame.new(x,0.65,-67),Color3.fromRGB(55,55,55),Enum.Material.Asphalt)
+ for z=-95,-42,12 do part(model,"RoadDash",Vector3.new(0.6,0.08,5),CFrame.new(x,0.8,z),Color3.fromRGB(235,235,220),Enum.Material.Neon) end
+ local sign=part(model,"StationSign",Vector3.new(14,7,1),CFrame.new(x-47,6,-35),Color3.fromRGB(12,25,19),Enum.Material.Metal)
+ local _,signLabel=billboard(sign,"UNCLAIMED",230,85)
+ local spawn=part(model,"PlayerSpawn",Vector3.new(7,1,7),CFrame.new(x+42,1,37),Color3.fromRGB(70,180,100),Enum.Material.Neon)
+ spawn.Transparency=0.35; spawn.CanCollide=false
+ local pumps=Instance.new("Folder"); pumps.Name="Pumps"; pumps.Parent=model
+ local terminals=Instance.new("Folder"); terminals.Name="Terminals"; terminals.Parent=model
+ local supplier=part(terminals,"SupplierTerminal",Vector3.new(3,4,2),CFrame.new(x+42,2,-35),Color3.fromRGB(20,35,30),Enum.Material.Metal)
+ billboard(supplier,"SUPPLIER",130,45)
+ local sp=Instance.new("ProximityPrompt"); sp.ActionText="Open Supplier"; sp.ObjectText="Fuel Orders"; sp.HoldDuration=0.3; sp.Parent=supplier
+ local upgrades=part(terminals,"ManagementTerminal",Vector3.new(3,4,2),CFrame.new(x+42,2,-22),Color3.fromRGB(25,30,40),Enum.Material.Metal)
+ billboard(upgrades,"MANAGEMENT",150,45)
+ local mp=Instance.new("ProximityPrompt"); mp.ActionText="Open Management"; mp.ObjectText="Station Office"; mp.HoldDuration=0.3; mp.Parent=upgrades
+ local store=part(model,"StoreBuilding",Vector3.new(22,10,18),CFrame.new(x-38,5,30),Color3.fromRGB(155,145,115),Enum.Material.Concrete)
+ billboard(store,"CONVENIENCE STORE",190,45)
+ return {Id=index,Model=model,X=x,Sign=sign,SignLabel=signLabel,Spawn=spawn,Pumps=pumps,SupplierPrompt=sp,ManagementPrompt=mp,Store=store}
+end
+for i=1,PlotConfig.PlotCount do plots[i]=makePlot(i) end
+local road=part(roadsFolder,"MainRoad",Vector3.new(PlotConfig.PlotCount*PlotConfig.PlotSpacing+160,1,PlotConfig.RoadWidth),CFrame.new(0,-0.55,-115),Color3.fromRGB(42,42,45),Enum.Material.Asphalt)
+
+local function createPump(plot:any,pumpData:any)
+ local fuel=FuelConfig[pumpData.FuelType]; if not fuel then return nil end
+ local model=Instance.new("Model"); model.Name="Pump_"..pumpData.Id; model:SetAttribute("PumpId",pumpData.Id); model:SetAttribute("FuelType",pumpData.FuelType); model.Parent=plot.Pumps
+ local pos=Vector3.new(plot.X+pumpData.X,1, pumpData.Z)
+ local pumpModels=ReplicatedStorage:FindFirstChild("Models") and ReplicatedStorage.Models:FindFirstChild("Pumps")
+ local source=pumpModels and pumpModels:FindFirstChild(fuel.ModelName)
+ if source and source:IsA("Model") then
+  local imported=source:Clone(); imported.Name="ImportedVisual"; imported.Parent=model; imported:PivotTo(CFrame.new(pos))
+  for _,bp in ipairs(imported:GetDescendants()) do if bp:IsA("BasePart") then bp.Anchored=true end end
+ else
+  log("WARN","Plots","Missing pump model Models/Pumps/"..fuel.ModelName.."; using procedural pump placeholder.")
+ end
+ local base=part(model,"Base",Vector3.new(3.5,4.5,3),CFrame.new(pos),Color3.fromRGB(32,38,42),Enum.Material.Metal)
+ if source and source:IsA("Model") then base.Transparency=1; base.CanCollide=false end
+ model.PrimaryPart=base
+ local display=part(model,"Display",Vector3.new(2.5,1.1,0.12),CFrame.new(pos+Vector3.new(0,1,1.57)),Color3.fromRGB(5,18,12),Enum.Material.SmoothPlastic)
+ local surface=Instance.new("SurfaceGui"); surface.Face=Enum.NormalId.Front; surface.Parent=display
+ local text=Instance.new("TextLabel"); text.Name="Readout"; text.Size=UDim2.fromScale(1,1); text.BackgroundTransparency=1; text.TextColor3=fuel.Color; text.Font=Enum.Font.Code; text.TextScaled=true; text.Text=""; text.Parent=surface
+ local nozzle=part(model,"Nozzle",Vector3.new(0.35,0.35,1.4),CFrame.new(pos+Vector3.new(2,1.2,0)),Color3.fromRGB(25,25,25),Enum.Material.Metal)
+ nozzle.CanCollide=false
+ local status=Instance.new("StringValue"); status.Name="Status"; status.Value="READY"; status.Parent=model
+ local tank=Instance.new("NumberValue"); tank.Name="FuelLevel"; tank.Value=pumpData.FuelLevel or 0; tank.Parent=model
+ local prompt=Instance.new("ProximityPrompt"); prompt.ActionText="Check Pump"; prompt.ObjectText=fuel.DisplayName; prompt.HoldDuration=0.2; prompt.MaxActivationDistance=10; prompt.Parent=base
+ local function update()
+  local cap=fuel.TankCapacity*(pumpData.CapacityLevel or 1)
+  text.Text=string.format("%s\n%.0f / %.0f L",string.upper(pumpData.FuelType),tank.Value,cap)
+  status.Value=tank.Value<=0 and "OUT OF FUEL" or "READY"
+ end
+ tank.Changed:Connect(update); update()
+ return {Id=pumpData.Id,Model=model,FuelType=pumpData.FuelType,Tank=tank,Data=pumpData,Nozzle=nozzle,Status=status,Busy=false,Occupied=false,Queue={}}
+end
+local function makeInitialPump(session:any,plot:any)
+ if #session.Data.Pumps==0 then
+  local fuel="Gasoline95"; table.insert(session.Data.Pumps,{Id=1,FuelType=fuel,X=PlotConfig.PumpPositions[1].X,Z=PlotConfig.PumpPositions[1].Z,FuelLevel=math.min(400,session.Data.Tanks[fuel] or 0),SpeedLevel=1,CapacityLevel=1,Type="Basic"})
+  session.Data.Tanks[fuel]=math.max(0,(session.Data.Tanks[fuel] or 0)-400)
+ end
+ session.PumpObjects={}
+ for _,pd in ipairs(session.Data.Pumps) do local p=createPump(plot,pd); if p then table.insert(session.PumpObjects,p) end end
+end
+
+local function claimPlot(player:Player,data:any)
+ local preferred=tonumber(data.PlotId) or 0
+ local order={}; if preferred>=1 and preferred<=#plots then table.insert(order,preferred) end
+ for i=1,#plots do if i~=preferred then table.insert(order,i) end end
+ for _,id in ipairs(order) do
+  local ok,result=retry("Claim plot "..id,function()
+   return ClaimStore:UpdateAsync("plot_"..id,function(old)
+    local now=os.time(); old=type(old)=="table" and old or {}
+    local owner=tonumber(old.UserId) or 0; local lastSeen=tonumber(old.LastSeen) or 0; local lease=tonumber(old.LeaseUntil) or 0
+    if owner==0 or (owner==player.UserId and old.ServerId==ServerId) or (owner==player.UserId and lease<now) or (now-lastSeen>=Economy.InactivityReleaseSeconds and lease<now) then
+     return {UserId=player.UserId,LastSeen=now,ServerId=ServerId,LeaseUntil=now+Economy.PlotLeaseSeconds}
+    end
+    return old
+   end)
+  end)
+  if ok and type(result)=="table" and result.UserId==player.UserId then return id end
+ end
+ return nil
+end
+local function heartbeatClaim(player:Player,plotId:number)
+ retry("Renew plot lease",function() return ClaimStore:UpdateAsync("plot_"..plotId,function(old)
+  if type(old)~="table" or old.UserId~=player.UserId or old.ServerId~=ServerId then return old end
+  old.LeaseUntil=os.time()+Economy.PlotLeaseSeconds; old.LastSeen=os.time(); return old
+ end) end)
+end
+local function releasePlotLease(player:Player,plotId:number)
+ retry("Release plot lease",function() return ClaimStore:UpdateAsync("plot_"..plotId,function(old)
+  if type(old)=="table" and old.UserId==player.UserId and old.ServerId==ServerId then old.LeaseUntil=0; old.LastSeen=os.time() end
+  return old
+ end) end)
+end
+
+local function getCash(session:any) return session.Cash.Value end
+local function spend(session:any,amount:number):boolean
+ if amount<0 or session.Cash.Value<amount then return false end
+ session.Cash.Value-=math.floor(amount); return true
+end
+local function addCash(session:any,amount:number) session.Cash.Value+=math.floor(amount) end
+local function getPlayerPlot(player:Player)
+ local s=sessions[player.UserId]; if not s or not s.Loaded then return nil end
+ return plots[s.PlotId]
+end
+local function validOwner(player:Player):boolean
+ local s=sessions[player.UserId]; return s~=nil and s.Loaded and s.PlotId>0 and plots[s.PlotId]~=nil
+end
+local function withinOwnPlot(player:Player):boolean
+ local plot=getPlayerPlot(player); local character=player.Character
+ local root=character and character:FindFirstChild("HumanoidRootPart")
+ if not plot or not root or not root:IsA("BasePart") then return false end
+ local pos=root.Position
+ return math.abs(pos.X-plot.X)<=PlotConfig.PlotSize.X/2 and math.abs(pos.Z-PlotConfig.PlotZ)<=PlotConfig.PlotSize.Z/2
+end
+local function findPump(session:any,fuelType:string)
+ for _,p in ipairs(session.PumpObjects) do if p.FuelType==fuelType and p.Tank.Value>0 then return p end end
+ return nil
+end
+local function randomCustomer()
+ local total=0; for _,c in ipairs(CustomerConfig.Cars) do total+=c.SpawnWeight end
+ local roll=rng:NextNumber(0,total); local sum=0
+ for _,c in ipairs(CustomerConfig.Cars) do sum+=c.SpawnWeight; if roll<=sum then return c end end
+ return CustomerConfig.Cars[1]
+end
+local function makeCar(customer:any)
+ local car:Model?=nil
+ local models=ReplicatedStorage:FindFirstChild("Models")
+ local cars=models and models:FindFirstChild("Cars")
+ local source=cars and cars:FindFirstChild(customer.ModelName)
+ if source and source:IsA("Model") then
+  car=source:Clone()
+  if not car.PrimaryPart then
+   local first=car:FindFirstChildWhichIsA("BasePart",true)
+   if first then car.PrimaryPart=first end
+  end
+  if not car.PrimaryPart then log("WARN","Customers","Car model has no BasePart: "..customer.ModelName); car:Destroy(); car=nil end
+ else
+  log("WARN","Customers","Missing car model Models/Cars/"..customer.ModelName.."; using procedural placeholder.")
+ end
+ if not car then
+  car=Instance.new("Model"); car.Name=customer.ModelName
+  local body=part(car,"Body",Vector3.new(7,2,12),CFrame.new(),Color3.fromRGB(rng:NextInteger(40,240),rng:NextInteger(40,240),rng:NextInteger(40,240)),Enum.Material.Metal)
+  car.PrimaryPart=body
+  part(car,"Cabin",Vector3.new(5.5,2,6),CFrame.new(0,1.8,-0.3),Color3.fromRGB(35,48,58),Enum.Material.Glass)
+  for _,x in ipairs({-3.6,3.6}) do for _,z in ipairs({-3.8,3.8}) do local w=part(car,"Wheel",Vector3.new(0.8,2,2),CFrame.new(x,-0.55,z),Color3.fromRGB(15,15,15),Enum.Material.Rubber); w.Shape=Enum.PartType.Cylinder end end
+ end
+ for _,obj in ipairs(car:GetDescendants()) do if obj:IsA("BasePart") then obj.Anchored=true end end
+ car.Parent=carsFolder; return car
+end
+local function moveCar(car:Model,target:CFrame,duration:number)
+ if not car.Parent then return false end
+ local cf=Instance.new("CFrameValue"); cf.Value=car:GetPivot()
+ local conn=cf:GetPropertyChangedSignal("Value"):Connect(function() if car.Parent then car:PivotTo(cf.Value) end end)
+ local tween=TweenService:Create(cf,TweenInfo.new(duration,Enum.EasingStyle.Linear),{Value=target}); tween:Play(); local state=tween.Completed:Wait(); conn:Disconnect(); cf:Destroy()
+ return state==Enum.PlaybackState.Completed and car.Parent~=nil
+end
+local function removeCar(session:any,car:Model)
+ if not car.Parent or car:GetAttribute("Despawning") then return end
+ car:SetAttribute("Despawning",true)
+ local plot=plots[session.PlotId]
+ if plot and car.PrimaryPart then
+  local x=plot.X
+  moveCar(car,CFrame.lookAt(Vector3.new(x,2,-78),Vector3.new(x,2,-105)),2.5)
+  if car.Parent then moveCar(car,CFrame.lookAt(Vector3.new(x,2,-116),Vector3.new(x,2,-140)),2.5) end
+ end
+ for _,pump in ipairs(session.PumpObjects or {}) do
+  for i=#pump.Queue,1,-1 do if pump.Queue[i]==car then table.remove(pump.Queue,i) end end
+ end
+ if session.ActiveCars then for i=#session.ActiveCars,1,-1 do if session.ActiveCars[i]==car then table.remove(session.ActiveCars,i) end end end
+ if car.Parent then car:Destroy() end
+end
+local function adjustRep(session:any,amount:number)
+ session.Reputation.Value=math.clamp(session.Reputation.Value+amount,0,100)
+ session.Data.Reputation=session.Reputation.Value
+end
+local function serveCustomer(player:Player,session:any,car:Model,pump:any,amount:number,fuelType:string,gauge:Frame,label:TextLabel,prompt:ProximityPrompt)
+ if not validOwner(player) or pump.Busy or not pump.Occupied or not car.Parent then return end
+ local char=player.Character; local root=char and char:FindFirstChild("HumanoidRootPart")
+ if not root or (root.Position-car.PrimaryPart.Position).Magnitude>14 then return end
+ if pump.Tank.Value<amount then
+  label.Text="OUT OF FUEL - LEAVING"; prompt.Enabled=false
+  task.delay(1.5,function() removeCar(session,car); pump.Occupied=false end)
+  return
+ end
+ pump.Busy=true; prompt.Enabled=false; label.Text="REFUELING..."
+ local fuel=FuelConfig[fuelType]; local rate=fuel.FillRatePerSecond*(pump.Data.SpeedLevel or 1)
+ local nozzle=pump.Nozzle
+ local oldCF=nozzle.CFrame
+ local nozzleTarget=car.PrimaryPart.CFrame*CFrame.new(3,1,1)
+ local nt=TweenService:Create(nozzle,TweenInfo.new(0.8,Enum.EasingStyle.Quad),{CFrame=nozzleTarget}); nt:Play(); nt.Completed:Wait()
+ local filled=0
+ while filled<amount and car.Parent and pump.Tank.Value>0 do
+  local delta=math.min(rate*0.1,amount-filled,pump.Tank.Value)
+  filled+=delta; pump.Tank.Value-=delta
+  local ratio=math.clamp(filled/amount,0,1)
+  TweenService:Create(gauge,TweenInfo.new(0.1),{Size=UDim2.fromScale(ratio,1)}):Play()
+  task.wait(0.1)
+ end
+ TweenService:Create(nozzle,TweenInfo.new(0.5),{CFrame=oldCF}):Play()
+ if filled>=amount-0.01 then
+  local price=session.Data.FuelPrices[fuelType] or fuel.DefaultSellPrice
+  local payment=math.floor(filled*price)
+  addCash(session,payment); session.Data.Stats.FuelSold+=filled; session.Data.Stats.Revenue+=payment; session.Data.Stats.CustomersServed+=1
+  adjustRep(session,Economy.ReputationPerServed); label.Text="PAID  $"..payment
+  notify(player,"Customer paid $"..payment,"SUCCESS")
+ else label.Text="FUEL RAN OUT"; session.Data.Stats.CustomersLost+=1; adjustRep(session,-Economy.ReputationPerLost) end
+ task.wait(1.5); removeCar(session,car); pump.Busy=false; pump.Occupied=false
+end
+local function spawnCustomer(player:Player,session:any)
+ if not validOwner(player) or #session.ActiveCars>=CustomerConfig.MaxActiveCars then return end
+ local customer=randomCustomer(); local fuelType=customer.FuelPreference[rng:NextInteger(1,#customer.FuelPreference)]
+ local fuel=FuelConfig[fuelType]; if not fuel then return end
+ local amount=rng:NextInteger(18,55)
+ local pump=findPump(session,fuelType)
+ local car=makeCar(customer); table.insert(session.ActiveCars,car)
+ if not pump then
+  local plot=plots[session.PlotId]; local x=plot.X
+  car:PivotTo(CFrame.lookAt(Vector3.new(x-48,2,-115),Vector3.new(x-48,2,-95)))
+  local _,noFuelLabel=billboard(car.PrimaryPart,"NO PUMP / OUT OF FUEL",210,65,Color3.fromRGB(255,85,75))
+  moveCar(car,CFrame.lookAt(Vector3.new(x,2,-80),Vector3.new(x,2,-55)),4)
+  noFuelLabel.Text="NO FUEL - LEAVING"
+  session.Data.Stats.CustomersLost+=1; adjustRep(session,-Economy.ReputationPerLost)
+  task.wait(1.5); removeCar(session,car); return
+ end
+ local plot=plots[session.PlotId]; local x=plot.X
+ local start=CFrame.lookAt(Vector3.new(x-48,2,-115),Vector3.new(x-48,2,-95))
+ car:PivotTo(start)
+ local _,label=billboard(car.PrimaryPart,fuel.DisplayName.."\nNeeds "..amount.." L",190,65,fuel.Color)
+ local gaugeGui=Instance.new("BillboardGui"); gaugeGui.Size=UDim2.fromOffset(150,28); gaugeGui.StudsOffset=Vector3.new(0,5.3,0); gaugeGui.Adornee=car.PrimaryPart; gaugeGui.AlwaysOnTop=true; gaugeGui.Parent=car
+ local bg=Instance.new("Frame"); bg.Size=UDim2.fromScale(1,1); bg.BackgroundColor3=Color3.fromRGB(35,35,35); bg.Parent=gaugeGui
+ local gauge=Instance.new("Frame"); gauge.Size=UDim2.fromScale(0,1); gauge.BackgroundColor3=Color3.fromRGB(65,255,115); gauge.Parent=bg
+ local entry=CFrame.lookAt(Vector3.new(x,2,-80),Vector3.new(x,2,-55))
+ local slot=CFrame.lookAt(Vector3.new(x+pump.Data.X,2,pump.Data.Z+20),Vector3.new(x+pump.Data.X,2,pump.Data.Z))
+ if not moveCar(car,entry,4) then removeCar(session,car); return end
+ local queueIndex=#pump.Queue
+ table.insert(pump.Queue,car)
+ local queued=CFrame.lookAt(slot.Position+Vector3.new(0,0,queueIndex*PlotConfig.PlotSpacing*0+CustomerConfig.QueueSpacing),slot.Position)
+ if not moveCar(car,queued,3) then removeCar(session,car); return end
+ local started=os.clock()
+ if pump.Occupied then label.Text="WAITING IN LINE" end
+ while car.Parent and pump.Occupied and os.clock()-started<CustomerConfig.PatienceSeconds do task.wait(1) end
+ if not car.Parent then return end
+ if os.clock()-started>=CustomerConfig.PatienceSeconds then
+  label.Text="TOO BUSY - LEAVING"; session.Data.Stats.CustomersLost+=1; adjustRep(session,-Economy.ReputationPerLost); task.wait(1); removeCar(session,car); return
+ end
+ for i=#pump.Queue,1,-1 do if pump.Queue[i]==car then table.remove(pump.Queue,i) end end
+ pump.Occupied=true
+ local parked=CFrame.lookAt(Vector3.new(x+pump.Data.X,2,pump.Data.Z+5),Vector3.new(x+pump.Data.X,2,pump.Data.Z-5))
+ moveCar(car,parked,2)
+ local driver=Instance.new("Model"); driver.Name="CustomerDriver"; driver.Parent=car
+ part(driver,"Torso",Vector3.new(1.2,2,0.7),CFrame.new(x+pump.Data.X+5,2,pump.Data.Z+4),Color3.fromRGB(35,85,170),Enum.Material.SmoothPlastic)
+ part(driver,"Head",Vector3.new(0.9,0.9,0.9),CFrame.new(x+pump.Data.X+5,3.45,pump.Data.Z+4),Color3.fromRGB(225,185,145),Enum.Material.SmoothPlastic)
+ local prompt=Instance.new("ProximityPrompt"); prompt.ActionText="Refuel Vehicle"; prompt.ObjectText=fuel.DisplayName; prompt.HoldDuration=0.7; prompt.MaxActivationDistance=10; prompt.RequiresLineOfSight=false; prompt.GamepadKeyCode=Enum.KeyCode.ButtonX; prompt.Parent=car.PrimaryPart
+ prompt.Triggered:Connect(function(who) if who==player then serveCustomer(player,session,car,pump,amount,fuelType,gauge,label,prompt) end end)
+ local patience=os.clock()
+ while car.Parent and not car:GetAttribute("Served") and os.clock()-patience<CustomerConfig.PatienceSeconds do task.wait(1) end
+ if car.Parent and not prompt.Enabled and pump.Busy==false then return end
+ if car.Parent and prompt.Enabled then
+  label.Text="CUSTOMER LEFT"; session.Data.Stats.CustomersLost+=1; adjustRep(session,-Economy.ReputationPerLost); removeCar(session,car); pump.Occupied=false
+ end
+end
+
+local function snapshot(player:Player)
+ local s=sessions[player.UserId]; if not s or not s.Loaded then return nil end
+ local pumps={}; for _,p in ipairs(s.PumpObjects) do table.insert(pumps,{Id=p.Id,FuelType=p.FuelType,Fuel=p.Tank.Value,Status=p.Status.Value}) end
+ local deliveries={}; for _,d in ipairs(s.Data.Deliveries) do table.insert(deliveries,{FuelType=d.FuelType,Amount=d.Amount,FinishAt=d.FinishAt}) end
+ return {Cash=s.Cash.Value,Reputation=s.Reputation.Value,Day=s.Data.Day,TimeOfDay=s.Data.TimeOfDay,StationName=s.Data.StationName,PlotId=s.PlotId,Tanks=s.Data.Tanks,Deliveries=deliveries,Pumps=pumps,Stats=s.Data.Stats,Prices=s.Data.FuelPrices,Stock=s.Data.StoreStock,StorePrices=s.Data.StorePrices,Upgrades=s.Data.Upgrades,Staff=s.Data.Staff,ActiveCars=#s.ActiveCars,Debug=DebugConfig.Enabled and logs or {}}
+end
+Snapshot.OnServerInvoke=function(player) return snapshot(player) end
+
+local function addPump(player:Player,fuelType:string)
+ local s=sessions[player.UserId]; local plot=getPlayerPlot(player); if not s or not plot or not FuelConfig[fuelType] then return end
+ if #s.Data.Pumps>=PlotConfig.MaxPumps then notify(player,"All pump spaces are occupied.","WARN"); return end
+ local price=PumpConfig.Basic.Price+350
+ if not spend(s,price) then notify(player,"Not enough cash.","WARN"); return end
+ local occupied={}; for _,pd in ipairs(s.Data.Pumps) do occupied[pd.Id]=true end
+ local id=1; while occupied[id] do id+=1 end
+ local pos=PlotConfig.PumpPositions[id]
+ if not pos then return end
+ local data={Id=id,FuelType=fuelType,X=pos.X,Z=pos.Z,FuelLevel=0,SpeedLevel=1,CapacityLevel=1,Type="Basic"}
+ table.insert(s.Data.Pumps,data); local p=createPump(plot,data); if p then table.insert(s.PumpObjects,p) end
+ notify(player,"New "..FuelConfig[fuelType].DisplayName.." pump installed.","SUCCESS")
+end
+local function buyDelivery(player:Player,fuelType:string,amount:number)
+ local s=sessions[player.UserId]; if not s then return end
+ local fuel=FuelConfig[fuelType]; if not fuel or amount<100 or amount>fuel.TankCapacity*2 then return end
+ local wholesale=fuel.WholesalePrice*rng:NextNumber(0.94,1.08)
+ local cost=math.ceil(amount*wholesale)
+ if not spend(s,cost) then notify(player,"Not enough cash for this delivery.","WARN"); return end
+ table.insert(s.Data.Deliveries,{FuelType=fuelType,Amount=amount,FinishAt=os.time()+fuel.DeliveryTime})
+ notify(player,"DELIVERING: "..amount.." L of "..fuel.DisplayName,"SUCCESS")
+end
+local function transferFuel(player:Player,pumpId:number,amount:number)
+ local s=sessions[player.UserId]; if not s or amount<1 or amount>1000 then return end
+ local selected=nil
+ for _,p in ipairs(s.PumpObjects) do if p.Id==pumpId then selected=p; break end end
+ if not selected then return end
+ local fuel=FuelConfig[selected.FuelType]; if not fuel then return end
+ local available=tonumber(s.Data.Tanks[selected.FuelType]) or 0
+ local capacity=fuel.TankCapacity*(selected.Data.CapacityLevel or 1)
+ local moved=math.min(amount,available,capacity-selected.Tank.Value)
+ if moved<=0 then notify(player,"No underground stock or pump capacity available.","WARN"); return end
+ s.Data.Tanks[selected.FuelType]=available-moved
+ selected.Tank.Value+=moved
+ selected.Data.FuelLevel=selected.Tank.Value
+ notify(player,"Transferred "..math.floor(moved).." L to pump "..pumpId..".","SUCCESS")
+end
+
+local function upgrade(player:Player,kind:string)
+ local s=sessions[player.UserId]; if not s then return end
+ local def=UpgradeConfig[kind]; if not def then return end
+ if kind=="PumpSpeed" or kind=="PumpCapacity" then
+  local level=tonumber(s.Data.Upgrades[kind]) or 0
+  if level>=def.MaxLevel then notify(player,"Maximum pump upgrade reached.","WARN"); return end
+  local cost=math.floor(def.BasePrice*(def.Multiplier^level))
+  if not spend(s,cost) then notify(player,"Not enough cash.","WARN"); return end
+  s.Data.Upgrades[kind]=level+1
+  for _,pump in ipairs(s.PumpObjects) do
+   if kind=="PumpSpeed" then pump.Data.SpeedLevel=(pump.Data.SpeedLevel or 1)+1 else pump.Data.CapacityLevel=(pump.Data.CapacityLevel or 1)+1 end
+  end
+  notify(player,kind.." upgraded to level "..(level+1),"SUCCESS")
+  return
+ end
+ if s.Data.Upgrades[kind] then notify(player,"Already purchased.","WARN"); return end
+ if not spend(s,def.Price) then notify(player,"Not enough cash.","WARN"); return end
+ s.Data.Upgrades[kind]=true
+ local plot=plots[s.PlotId]
+ if kind=="Canopy" then
+  local canopy=part(plot.Model,"Canopy",Vector3.new(62,1,22),CFrame.new(plot.X,10,5),Color3.fromRGB(30,65,55),Enum.Material.Metal)
+  for _,xx in ipairs({-29,29}) do for _,zz in ipairs({-5,15}) do part(plot.Model,"CanopyPost",Vector3.new(1,10,1),CFrame.new(plot.X+xx,5,zz),Color3.fromRGB(40,40,40),Enum.Material.Metal) end end
+ elseif kind=="Signage" then plot.SignLabel.Text=s.Data.StationName.."\nPREMIUM SERVICE"
+ elseif kind=="CarWash" then part(plot.Model,"CarWash",Vector3.new(18,8,24),CFrame.new(plot.X+40,4,15),Color3.fromRGB(45,100,170),Enum.Material.Metal) end
+ notify(player,kind.." purchased!","SUCCESS")
+end
+local function hire(player:Player,role:string)
+ local s=sessions[player.UserId]; local def=StaffConfig[role]; if not s or not def then return end
+ if s.Data.Staff[role] then notify(player,"You already hired this role.","WARN"); return end
+ if not spend(s,def.HirePrice) then notify(player,"Not enough cash.","WARN"); return end
+ s.Data.Staff[role]=true; notify(player,role.." hired.","SUCCESS")
+end
+local function storeAction(player:Player,item:string,mode:string,amount:number)
+ local s=sessions[player.UserId]; local def=ShopConfig.Items[item]; if not s or not def or amount<1 or amount>50 then return end
+ if mode=="Restock" then
+  local cost=def.Buy*amount; if not spend(s,cost) then notify(player,"Not enough cash.","WARN"); return end
+  s.Data.StoreStock[item]=(s.Data.StoreStock[item] or 0)+amount
+ elseif mode=="Price" then
+  local price=math.clamp(amount,1,100); s.Data.StorePrices[item]=price
+ else return end
+ notify(player,"Store updated.","SUCCESS")
+end
+local function debugAction(player:Player,action:string)
+ local allowed=(RunService:IsStudio() and DebugConfig.Enabled) or table.find(DebugConfig.AllowedUserIds,player.UserId)~=nil
+ if not allowed then return end
+ local s=sessions[player.UserId]; if not s then return end
+ if action=="AddCash" then addCash(s,10000)
+ elseif action=="FillTanks" then for fuelName,fuel in pairs(FuelConfig) do s.Data.Tanks[fuelName]=fuel.TankCapacity end; for _,p in ipairs(s.PumpObjects) do p.Tank.Value=FuelConfig[p.FuelType].TankCapacity end
+ elseif action=="ForceCar" then task.spawn(spawnCustomer,player,s)
+ elseif action=="SkipDay" then s.Data.Day+=1; s.Data.DayStarted=os.time()
+ elseif action=="ResetSave" then
+  local ok=retry("Debug reset save",function()
+   return SaveStore:UpdateAsync("u_"..player.UserId,function() return defaultData() end)
+  end)
+  if ok then notify(player,"Save reset. Rejoin to start a new station.","WARN"); task.delay(2,function() if player.Parent then player:Kick("Your Gas Station Tycoon save was reset by the debug panel.") end end) end
+ end
+end
+Action.OnServerEvent:Connect(function(player,action,payload)
+ if type(action)~="string" or type(payload)~="table" then return end
+ local now=os.clock(); if lastAction[player.UserId] and now-lastAction[player.UserId]<0.15 then return end; lastAction[player.UserId]=now
+ local s=sessions[player.UserId]; if not s or not s.Loaded or not validOwner(player) then return end
+ if not withinOwnPlot(player) then notify(player,"You must be on your own station plot to manage it.","WARN"); return end
+ if action=="BuyPump" then addPump(player,tostring(payload.FuelType or ""))
+ elseif action=="BuyFuel" then buyDelivery(player,tostring(payload.FuelType or ""),tonumber(payload.Amount) or 0)
+ elseif action=="TransferFuel" then transferFuel(player,tonumber(payload.PumpId) or 0,tonumber(payload.Amount) or 0)
+ elseif action=="Upgrade" then upgrade(player,tostring(payload.Kind or ""))
+ elseif action=="Hire" then hire(player,tostring(payload.Role or ""))
+ elseif action=="StoreRestock" then storeAction(player,tostring(payload.Item or ""),"Restock",tonumber(payload.Amount) or 0)
+ elseif action=="StorePrice" then storeAction(player,tostring(payload.Item or ""),"Price",tonumber(payload.Amount) or 0)
+ elseif action=="FuelPrice" then local ft=tostring(payload.FuelType or ""); local price=tonumber(payload.Price); if FuelConfig[ft] and price and price>=0.5 and price<=20 then s.Data.FuelPrices[ft]=price end
+ elseif action=="Rename" then local name=tostring(payload.Name or ""):sub(1,28); if #name>=3 then s.Data.StationName=name; plots[s.PlotId].SignLabel.Text=name.."\nOWNER: "..player.DisplayName end
+ elseif action=="Debug" then debugAction(player,tostring(payload.DebugAction or "")) end
+end)
+
+local function setupPlayer(player:Player)
+ if sessions[player.UserId] then return end
+ notify(player,"Loading your gas station...","INFO")
+ local data=loadData(player)
+ if not data then notify(player,"Your save could not be loaded. You cannot play or overwrite it. Please rejoin later.","ERROR"); task.wait(3); player:Kick("Your data could not be loaded safely. Please rejoin."); return end
+ local plotId=claimPlot(player,data)
+ if not plotId then notify(player,"No available plot. Try again later.","ERROR"); player:Kick("No gas station plot is available."); return end
+ data.PlotId=plotId
+ local stats=Instance.new("Folder"); stats.Name="leaderstats"; stats.Parent=player
+ local cash=Instance.new("IntValue"); cash.Name="Cash"; cash.Value=math.floor(data.Cash); cash.Parent=stats
+ local reputation=Instance.new("IntValue"); reputation.Name="Reputation"; reputation.Value=math.floor(data.Reputation); reputation.Parent=stats
+ local session={Loaded=true,Saving=false,Data=data,PlotId=plotId,Cash=cash,Reputation=reputation,PumpObjects={},ActiveCars={}}
+ sessions[player.UserId]=session
+ Lighting.ClockTime=(tonumber(data.TimeOfDay) or 9)%24
+ local plot=plots[plotId]; plot.Model:SetAttribute("OwnerUserId",player.UserId); plot.SignLabel.Text=data.StationName.."\nOWNER: "..player.DisplayName
+ makeInitialPump(session,plot)
+ player.CharacterAdded:Connect(function(character)
+  local root=character:WaitForChild("HumanoidRootPart",10)
+  if root and root:IsA("BasePart") then character:PivotTo(CFrame.new(plot.X+42,5,37)) end
+ end)
+ if player.Character then task.defer(function() local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart"); if root then player.Character:PivotTo(CFrame.new(plot.X+42,5,37)) end end) end
+ plot.SupplierPrompt.Triggered:Connect(function(who) if who==player then notify(player,"Use the Supplier panel on your terminal HUD.","INFO") end end)
+ plot.ManagementPrompt.Triggered:Connect(function(who) if who==player then notify(player,"Use the Management panel on your terminal HUD.","INFO") end end)
+ notify(player,"Station restored on Plot "..plotId..". Your business is open.","SUCCESS")
+ log("INFO","Plots",player.Name.." assigned plot "..plotId)
+end
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(function(player)
+ local s=sessions[player.UserId]
+ if s then
+  for _,car in ipairs(s.ActiveCars) do if car.Parent then car:Destroy() end end
+  saveData(player); releasePlotLease(player,s.PlotId); sessions[player.UserId]=nil
+ end
+ lastAction[player.UserId]=nil
+end)
+for _,p in ipairs(Players:GetPlayers()) do task.spawn(setupPlayer,p) end
+
+task.spawn(function()
+ while true do
+  task.wait(CustomerConfig.SpawnInterval)
+  for _,player in ipairs(Players:GetPlayers()) do local s=sessions[player.UserId]; if s and s.Loaded then task.spawn(spawnCustomer,player,s) end end
+ end
+end)
+task.spawn(function()
+ while true do
+  task.wait(15)
+  for _,player in ipairs(Players:GetPlayers()) do local s=sessions[player.UserId]; if s then
+   heartbeatClaim(player,s.PlotId)
+   completeDeliveries(s.Data)
+   Lighting.ClockTime=(Lighting.ClockTime+0.025)%24
+   s.Data.TimeOfDay=Lighting.ClockTime
+   if os.time()-s.Data.DayStarted>=Economy.DayLengthSeconds then
+    s.Data.Day+=1; s.Data.DayStarted=os.time()
+    local salaries=0; for role,owned in pairs(s.Data.Staff) do if owned and StaffConfig[role] then salaries+=StaffConfig[role].DailySalary end end
+    local expenses=Economy.DailyBaseExpenses+salaries
+    addCash(s,-expenses); notify(player,"Day "..s.Data.Day.." report: expenses $"..expenses..", served "..s.Data.Stats.CustomersServed.." customers.","INFO")
+   end
+  end end
+ end
+end)
+task.spawn(function() while true do task.wait(Economy.AutosaveSeconds); for _,player in ipairs(Players:GetPlayers()) do saveData(player) end end end)
+game:BindToClose(function()
+ for _,player in ipairs(Players:GetPlayers()) do saveData(player) end
+ task.wait(3)
+end)
+log("INFO","Plots","Gas Station Tycoon server initialized; schema "..SCHEMA)
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript"><Properties><string name="Name">GasStationClient</string><ProtectedString name="Source"><![CDATA[--!strict
+-- StarterPlayer/StarterPlayerScripts/GasStationClient
+local Players=game:GetService("Players")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local UserInputService=game:GetService("UserInputService")
+local GuiService=game:GetService("GuiService")
+local ContextActionService=game:GetService("ContextActionService")
+local TweenService=game:GetService("TweenService")
+local RunService=game:GetService("RunService")
+local player=Players.LocalPlayer
+local remotes=ReplicatedStorage:WaitForChild("GasStationRemotes")
+local Action=remotes:WaitForChild("Action") :: RemoteEvent
+local Notice=remotes:WaitForChild("Notice") :: RemoteEvent
+local Snapshot=remotes:WaitForChild("Snapshot") :: RemoteFunction
+local gui=Instance.new("ScreenGui"); gui.Name="GasStationTerminal"; gui.ResetOnSpawn=false; gui.IgnoreGuiInset=false; gui.Parent=player:WaitForChild("PlayerGui")
+local scale=Instance.new("UIScale"); scale.Parent=gui
+local function resize()
+ local camera=workspace.CurrentCamera; if camera then scale.Scale=math.clamp(camera.ViewportSize.X/1100,0.72,1.12) end
+end
+resize(); if workspace.CurrentCamera then workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(resize) end
+local root=Instance.new("Frame"); root.Name="Main"; root.Size=UDim2.fromOffset(390,300); root.Position=UDim2.new(0,14,1,-270); root.BackgroundColor3=Color3.fromRGB(8,15,13); root.BackgroundTransparency=0.08; root.BorderSizePixel=0; root.Parent=gui
+local stroke=Instance.new("UIStroke"); stroke.Color=Color3.fromRGB(50,190,115); stroke.Thickness=2; stroke.Parent=root
+local title=Instance.new("TextLabel"); title.Size=UDim2.new(1,-12,0,30); title.Position=UDim2.fromOffset(6,4); title.BackgroundTransparency=1; title.Text="GAS STATION // OPERATIONS"; title.TextColor3=Color3.fromRGB(90,255,150); title.Font=Enum.Font.Code; title.TextSize=18; title.TextXAlignment=Enum.TextXAlignment.Left; title.Parent=root
+local status=Instance.new("TextLabel"); status.Position=UDim2.fromOffset(8,38); status.Size=UDim2.new(1,-16,0,50); status.BackgroundColor3=Color3.fromRGB(15,25,20); status.TextColor3=Color3.fromRGB(190,220,195); status.Font=Enum.Font.Code; status.TextSize=15; status.TextWrapped=true; status.TextXAlignment=Enum.TextXAlignment.Left; status.Parent=root
+local buttons=Instance.new("Frame"); buttons.Position=UDim2.fromOffset(8,96); buttons.Size=UDim2.new(1,-16,0,195); buttons.BackgroundTransparency=1; buttons.Parent=root
+local grid=Instance.new("UIGridLayout"); grid.CellSize=UDim2.fromOffset(118,62); grid.CellPadding=UDim2.fromOffset(5,5); grid.Parent=buttons
+local panel=Instance.new("Frame"); panel.Name="Panel"; panel.Size=UDim2.fromOffset(340,300); panel.Position=UDim2.new(0.5,-170,0.5,-150); panel.BackgroundColor3=Color3.fromRGB(8,15,13); panel.Visible=false; panel.Parent=gui
+local ps=Instance.new("UIStroke"); ps.Color=Color3.fromRGB(55,200,120); ps.Thickness=2; ps.Parent=panel
+local ptitle=Instance.new("TextLabel"); ptitle.Size=UDim2.new(1,-45,0,34); ptitle.Position=UDim2.fromOffset(10,4); ptitle.BackgroundTransparency=1; ptitle.TextColor3=Color3.fromRGB(90,255,150); ptitle.Font=Enum.Font.Code; ptitle.TextSize=18; ptitle.TextXAlignment=Enum.TextXAlignment.Left; ptitle.Parent=panel
+local close=Instance.new("TextButton"); close.Size=UDim2.fromOffset(44,44); close.Position=UDim2.new(1,-50,0,4); close.Text="X"; close.Font=Enum.Font.Code; close.TextColor3=Color3.new(1,1,1); close.BackgroundColor3=Color3.fromRGB(70,35,25); close.Parent=panel
+local content=Instance.new("ScrollingFrame"); content.Position=UDim2.fromOffset(8,42); content.Size=UDim2.new(1,-16,1,-50); content.BackgroundTransparency=1; content.BorderSizePixel=0; content.ScrollBarThickness=6; content.CanvasSize=UDim2.new(); content.AutomaticCanvasSize=Enum.AutomaticSize.Y; content.Parent=panel
+local list=Instance.new("UIListLayout"); list.Padding=UDim.new(0,6); list.Parent=content
+local function clearContent() for _,v in ipairs(content:GetChildren()) do if v:IsA("GuiObject") and v~=list then v:Destroy() end end end
+local function rowButton(text:string,callback:()->())
+ local b=Instance.new("TextButton"); b.Size=UDim2.new(1,-8,0,38); b.BackgroundColor3=Color3.fromRGB(15,32,24); b.BorderSizePixel=0; b.TextColor3=Color3.fromRGB(100,255,155); b.Font=Enum.Font.Code; b.TextSize=15; b.Text=text; b.Parent=content
+ local s=Instance.new("UIStroke"); s.Color=Color3.fromRGB(45,115,75); s.Parent=b
+ b.Activated:Connect(callback); return b
+end
+local currentFPS=0
+local frameCount=0
+local elapsed=0
+RunService.RenderStepped:Connect(function(dt)
+ frameCount+=1; elapsed+=dt
+ if elapsed>=1 then currentFPS=frameCount; frameCount=0; elapsed=0 end
+end)
+local function openPanel(name:string)
+ panel.Visible=true; ptitle.Text="// "..string.upper(name); clearContent()
+ local ok,data=pcall(function() return Snapshot:InvokeServer() end)
+ if not ok or not data then rowButton("DATA UNAVAILABLE",function() end); return end
+ if name=="SUPPLIER" then
+  for fuelType,fuel in pairs(require(ReplicatedStorage.Config.FuelConfig)) do
+   rowButton("ORDER 300 L  "..fuel.DisplayName,function() Action:FireServer("BuyFuel",{FuelType=fuelType,Amount=300}) end)
+   rowButton("ORDER 700 L  "..fuel.DisplayName,function() Action:FireServer("BuyFuel",{FuelType=fuelType,Amount=700}) end)
+   rowButton("TRANSFER 300 L TO "..fuel.DisplayName,function()
+    local target=nil; for _,pump in ipairs(data.Pumps or {}) do if pump.FuelType==fuelType then target=pump; break end end
+    if target then Action:FireServer("TransferFuel",{PumpId=target.Id,Amount=300}) end
+   end)
+  end
+ elseif name=="PUMPS" then
+  for fuelType,fuel in pairs(require(ReplicatedStorage.Config.FuelConfig)) do rowButton("BUY PUMP: "..fuel.DisplayName,function() Action:FireServer("BuyPump",{FuelType=fuelType}) end) end
+ elseif name=="UPGRADES" then
+  for _,kind in ipairs({"Canopy","Signage","CarWash","ExtraStorage","PumpSpeed","PumpCapacity"}) do rowButton("PURCHASE "..string.upper(kind),function() Action:FireServer("Upgrade",{Kind=kind}) end) end
+  for _,role in ipairs({"Cashier","Attendant","Manager"}) do rowButton("HIRE "..string.upper(role),function() Action:FireServer("Hire",{Role=role}) end) end
+ elseif name=="PRICING" then
+  for fuelType,fuel in pairs(require(ReplicatedStorage.Config.FuelConfig)) do
+   local current=(data.Prices and data.Prices[fuelType]) or fuel.DefaultSellPrice
+   rowButton(fuel.DisplayName.."  CURRENT $"..tostring(current).."  +$0.10",function() Action:FireServer("FuelPrice",{FuelType=fuelType,Price=current+0.1}) end)
+  end
+ elseif name=="STORE" then
+  for item,stock in pairs(data.Stock or {}) do
+   rowButton("RESTOCK "..item.." +10  (STOCK "..stock..")",function() Action:FireServer("StoreRestock",{Item=item,Amount=10}) end)
+   rowButton("SET "..item.." PRICE +$1",function() local prices=data.StorePrices or {}; Action:FireServer("StorePrice",{Item=item,Amount=(prices[item] or 5)+1}) end)
+  end
+ elseif name=="REPORT" then
+  rowButton("RENAME STATION (OPEN CHAT COMMAND: /station NAME)",function() end)
+  local stats=data.Stats or {}; rowButton("DAY "..tostring(data.Day),function() end); rowButton("FUEL SOLD: "..math.floor(stats.FuelSold or 0).." L",function() end); rowButton("REVENUE: $"..tostring(stats.Revenue or 0),function() end); rowButton("CUSTOMERS: "..tostring(stats.CustomersServed or 0),function() end); rowButton("REPUTATION: "..tostring(data.Reputation),function() end)
+ elseif name=="DEBUG" then
+  rowButton("FPS: "..tostring(currentFPS).." | ACTIVE CARS: "..tostring(data.ActiveCars or 0),function() end)
+  for _,entry in ipairs(data.Debug or {}) do rowButton(entry,function() end) end
+  rowButton("ADD $10,000",function() Action:FireServer("Debug",{DebugAction="AddCash"}) end)
+  rowButton("FILL ALL TANKS",function() Action:FireServer("Debug",{DebugAction="FillTanks"}) end)
+  rowButton("FORCE CUSTOMER",function() Action:FireServer("Debug",{DebugAction="ForceCar"}) end)
+  rowButton("SKIP DAY",function() Action:FireServer("Debug",{DebugAction="SkipDay"}) end)
+  local resetArmed=false
+  rowButton("RESET MY SAVE (CLICK TWICE)",function()
+   if resetArmed then Action:FireServer("Debug",{DebugAction="ResetSave"}); resetArmed=false
+   else resetArmed=true; task.delay(4,function() resetArmed=false end) end
+  end)
+ end
+ local first=nil
+ for _,child in ipairs(content:GetChildren()) do if child:IsA("GuiButton") and child.Visible then first=child; break end end
+ if first then GuiService.SelectedObject=first end
+end
+close.Activated:Connect(function() panel.Visible=false; GuiService.SelectedObject=nil end)
+local function makeMainButton(text:string,callback:()->())
+ local b=Instance.new("TextButton"); b.Size=UDim2.fromOffset(118,62); b.BackgroundColor3=Color3.fromRGB(14,30,22); b.BorderSizePixel=0; b.TextColor3=Color3.fromRGB(90,255,150); b.Font=Enum.Font.Code; b.TextSize=14; b.Text=text; b.Parent=buttons
+ local s=Instance.new("UIStroke"); s.Color=Color3.fromRGB(45,145,85); s.Thickness=1; s.Parent=b
+ b.Activated:Connect(callback)
+end
+makeMainButton("SUPPLIER",function() openPanel("SUPPLIER") end)
+makeMainButton("BUY PUMPS",function() openPanel("PUMPS") end)
+makeMainButton("UPGRADES / STAFF",function() openPanel("UPGRADES") end)
+makeMainButton("FUEL PRICES",function() openPanel("PRICING") end)
+makeMainButton("STORE",function() openPanel("STORE") end)
+makeMainButton("DAILY REPORT",function() openPanel("REPORT") end)
+local debugButton=Instance.new("TextButton"); debugButton.Size=UDim2.fromOffset(62,62); debugButton.Position=UDim2.new(1,-72,0,8); debugButton.Text="DBG"; debugButton.BackgroundColor3=Color3.fromRGB(25,30,20); debugButton.TextColor3=Color3.fromRGB(255,190,70); debugButton.Font=Enum.Font.Code; debugButton.Parent=gui; debugButton.Activated:Connect(function() openPanel("DEBUG") end)
+local function refresh()
+ local ok,data=pcall(function() return Snapshot:InvokeServer() end)
+ if ok and data then
+  local tankText=""; for fuel,amount in pairs(data.Tanks or {}) do tankText..=fuel..":"..math.floor(amount).."L  " end
+  status.Text=string.format("$%d  |  REP %d  |  DAY %d\n%s",data.Cash or 0,data.Reputation or 0,data.Day or 1,tankText)
+ end
+end
+player.Chatted:Connect(function(message)
+ local name=string.match(message,"^/station%s+(.+)$")
+ if name then Action:FireServer("Rename",{Name=name}) end
+end)
+Notice.OnClientEvent:Connect(function(message,kind)
+ status.Text=tostring(kind).." // "..tostring(message)
+ task.delay(4,refresh)
+end)
+task.spawn(function() while gui.Parent do refresh(); task.wait(3) end end)
+local function debugAction(_,state)
+ if state==Enum.UserInputState.Begin then openPanel("DEBUG") end
+ return Enum.ContextActionResult.Sink
+end
+ContextActionService:BindAction("GST_Debug",debugAction,false,Enum.KeyCode.F1,Enum.KeyCode.ButtonSelect)
+-- Touch-sized controls; the DBG button is visible on mobile and desktop.
+]]></ProtectedString></Properties></Item></Item></Item><Item class="Workspace"><Properties><string name="Name">Workspace</string></Properties></Item></roblox>
